@@ -1,0 +1,25 @@
+name: Jira status
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+jobs:
+  move-ticket:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send ticket key to Jira
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.head_ref }}
+          URL: ${{ secrets.JIRA_WEBHOOK_URL }}
+          SECRET: ${{ secrets.JIRA_WEBHOOK_SECRET }}
+        run: |
+          KEY=$(printf '%s %s' "$TITLE" "$BRANCH" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | head -n1 || true)
+          if [ -z "$KEY" ]; then echo "No Jira key found"; exit 0; fi
+          curl -fsS -X POST "$URL" \
+            -H "Content-Type: application/json" \
+            -H "X-Automation-Webhook-Token: $SECRET" \
+            -d "{\"issues\":[\"$KEY\"]}"
+          echo "Sent $KEY"
