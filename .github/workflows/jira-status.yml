@@ -2,24 +2,34 @@ name: Jira status
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review, closed]
 
 jobs:
   move-ticket:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
-      - name: Send ticket key to Jira
+      - name: Send ticket key and status to Jira
         env:
           TITLE: ${{ github.event.pull_request.title }}
           BRANCH: ${{ github.head_ref }}
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
           URL: ${{ secrets.JIRA_WEBHOOK_URL }}
           SECRET: ${{ secrets.JIRA_WEBHOOK_SECRET }}
         run: |
           KEY=$(printf '%s %s' "$TITLE" "$BRANCH" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | head -n1 || true)
           if [ -z "$KEY" ]; then echo "No Jira key found"; exit 0; fi
+
+          if [ "$ACTION" = "closed" ]; then
+            if [ "$MERGED" != "true" ]; then echo "Closed without merge, nothing to do"; exit 0; fi
+            STATUS=done
+          else
+            STATUS=in_review
+          fi
+
           curl -fsS -X POST "$URL" \
             -H "Content-Type: application/json" \
             -H "X-Automation-Webhook-Token: $SECRET" \
-            -d "{\"issues\":[\"$KEY\"]}"
-          echo "Sent $KEY"
+            -d "{\"issues\":[\"$KEY\"],\"data\":{\"status\":\"$STATUS\"}}"
+          echo "Sent $KEY -> $STATUS"
